@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2026 阿嬤周末照顧輪替表</title>
+  
+  <!-- 引入 Tailwind CSS 用於排版與樣式 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- 引入 Lucide 圖示庫 -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans print:bg-white print:p-0">
+
+  <div class="min-h-screen p-4 md:p-8 print:p-0">
+    <div class="max-w-7xl mx-auto space-y-4 md:space-y-6 print:space-y-4">
+      
+      <!-- 頂部標題與按鈕區塊 -->
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 md:p-6 flex flex-col md:flex-row items-center justify-between gap-4 print:shadow-none print:border-none print:p-0 print:pb-4 print:border-b">
+        <div class="flex flex-col md:flex-row items-center gap-4 w-full md:w-auto">
+          <div class="w-12 h-12 md:w-14 md:h-14 bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center shadow-inner shrink-0 print:hidden">
+            <i data-lucide="heart-handshake" class="w-7 h-7"></i>
+          </div>
+          <div class="text-center md:text-left">
+            <h1 class="text-2xl md:text-3xl font-bold text-slate-800 print:text-2xl">2026 阿嬤周末照顧輪替表</h1>
+            <p class="text-slate-500 mt-1 flex items-center justify-center md:justify-start gap-2 text-sm md:text-base print:text-sm">
+              <i data-lucide="calendar-days" class="w-4 h-4 print:hidden"></i> 預設順序：淑娟 ➔ 得霖 ➔ 偉立 ➔ 淑芬
+            </p>
+          </div>
+        </div>
+        
+        <!-- 操作按鈕 -->
+        <div class="flex gap-2 w-full md:w-auto print:hidden">
+          <button id="reset-btn" class="flex-1 md:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-medium transition-colors text-sm shrink-0">
+            <i data-lucide="refresh-ccw" class="w-4 h-4"></i>還原預設排班
+          </button>
+          <button id="print-btn" class="flex-1 md:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-medium transition-colors text-sm shrink-0 shadow-sm">
+            <i data-lucide="printer" class="w-4 h-4"></i>儲存或列印 PDF
+          </button>
+        </div>
+      </div>
+
+      <!-- 操作提示 -->
+      <div class="bg-blue-50 text-blue-800 px-4 py-3 rounded-xl border border-blue-100 text-sm font-medium flex items-center justify-center print:hidden">
+        💡 提示：點擊日曆中的「姓名格子」即可直接開啟選單替換照顧者！修改完畢後可點擊右上角儲存 PDF 分享。
+      </div>
+
+      <!-- 統計儀表板 -->
+      <div id="stats-container" class="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 print:grid-cols-4 print:gap-2"></div>
+
+      <!-- 全年日曆網格 -->
+      <div id="calendar-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-6 mt-6 md:mt-8 print:grid-cols-3 print:gap-4 print:mt-4"></div>
+
+    </div>
+  </div>
+
+  <!-- 系統核心邏輯 -->
+  <script>
+    // --- 系統常數與資料 ---
+    const CAREGIVERS = ['淑娟', '得霖', '偉立', '淑芬'];
+    const CAREGIVER_COLORS = {
+      '淑娟': 'bg-blue-100 text-blue-800 border-blue-200',
+      '得霖': 'bg-green-100 text-green-800 border-green-200',
+      '偉立': 'bg-amber-100 text-amber-800 border-amber-200',
+      '淑芬': 'bg-purple-100 text-purple-800 border-purple-200',
+    };
+
+    let schedule = {};
+
+    // --- 工具函數 ---
+    const getHoliday = (m, d) => {
+      // 2026年台灣國定假日預估
+      if (m === 1 && d <= 4) return "元旦連假";
+      if (m === 2 && d >= 14 && d <= 22) return "春節連假";
+      if ((m === 2 && d >= 27) || (m === 3 && d === 1)) return "228連假";
+      if (m === 4 && d >= 3 && d <= 6) return "清明連假";
+      if (m === 5 && d >= 1 && d <= 3) return "勞動節";
+      if (m === 6 && d >= 19 && d <= 21) return "端午連假";
+      if (m === 9 && d >= 25 && d <= 27) return "中秋連假";
+      if (m === 10 && d >= 9 && d <= 11) return "國慶連假";
+      return null;
+    };
+
+    // 將任何週末日期轉換為對應星期六的字串
+    const getSaturdayKey = (date) => {
+      const d = new Date(date);
+      if (d.getDay() === 0) d.setDate(d.getDate() - 1); 
+      if (d.getDay() === 6) {
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+      return null;
+    };
+
+    // 產生預設的 2026 年排班字典
+    const generateDefaultSchedule = () => {
+      const sched = {};
+      let d = new Date(2026, 0, 1);
+      // 找到 2026 第一個星期六
+      while (d.getDay() !== 6) d.setDate(d.getDate() + 1);
+      
+      let index = 0;
+      while (d.getFullYear() === 2026) {
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        sched[key] = CAREGIVERS[index % 4];
+        index++;
+        d.setDate(d.getDate() + 7);
+      }
+      return sched;
+    };
+
+    // 嘗試從瀏覽器本地端儲存讀取進度，如果沒有就產生預設的
+    const loadSchedule = () => {
+      const saved = localStorage.getItem('familySchedule2026');
+      if (saved) {
+          try {
+              schedule = JSON.parse(saved);
+          } catch(e) {
+              schedule = generateDefaultSchedule();
+          }
+      } else {
+          schedule = generateDefaultSchedule();
+      }
+    };
+
+    // 儲存進度到瀏覽器
+    const saveSchedule = () => {
+        localStorage.setItem('familySchedule2026', JSON.stringify(schedule));
+    };
+
+    // --- 渲染畫面函數 ---
+    function renderStats() {
+        const counts = { '淑娟': 0, '得霖': 0, '偉立': 0, '淑芬': 0 };
+        Object.values(schedule).forEach(person => {
+            if (counts[person] !== undefined) counts[person]++;
+        });
+
+        const html = CAREGIVERS.map(person => {
+            const colors = CAREGIVER_COLORS[person];
+            const textColorMatch = colors.match(/text-\w+-\d+/);
+            const textColor = textColorMatch ? textColorMatch[0] : '';
+            
+            return `
+            <div class="rounded-xl md:rounded-2xl p-3 md:p-4 border-2 shadow-sm ${colors.replace('text-', 'text-').replace('border-', 'border-')} bg-white print:border print:shadow-none print:p-2">
+              <div class="flex justify-between items-start mb-1 md:mb-2">
+                <span class="font-bold text-base md:text-lg ${textColor}">${person}</span>
+                <i data-lucide="users" class="w-4 h-4 opacity-50 print:hidden"></i>
+              </div>
+              <div class="text-2xl md:text-3xl font-black">${counts[person]}<span class="text-xs md:text-sm font-normal text-slate-500 ml-1">次周末</span></div>
+            </div>`;
+        }).join('');
+        
+        document.getElementById('stats-container').innerHTML = html;
+    }
+
+    function renderCalendar() {
+        let calendarHtml = '';
+
+        for (let month = 1; month <= 12; month++) {
+            const daysInMonth = new Date(2026, month, 0).getDate();
+            let firstDay = new Date(2026, month - 1, 1).getDay();
+            firstDay = firstDay === 0 ? 6 : firstDay - 1; 
+
+            let daysHtml = '';
+            
+            // 補齊前面的空白格子
+            for (let i = 0; i < firstDay; i++) {
+                daysHtml += `<div class="bg-slate-50/30 border-b border-r border-slate-200 min-h-[4.5rem] md:min-h-[5.5rem] print:min-h-[4rem]"></div>`;
+            }
+
+            // 填入每一天
+            for (let d = 1; d <= daysInMonth; d++) {
+                const dateObj = new Date(2026, month - 1, d);
+                const dayOfWeek = dateObj.getDay();
+                const isWeekend = dayOfWeek === 0 || dayOfWeek === 6; 
+                
+                const satKey = getSaturdayKey(dateObj);
+                const assignee = isWeekend ? schedule[satKey] : null;
+                const holiday = getHoliday(month, d);
+                const colorClass = assignee ? CAREGIVER_COLORS[assignee] : '';
+
+                let dateTagHtml = `
+                    <div class="flex justify-between items-start">
+                        <span class="font-bold text-xs md:text-sm print:text-xs ${holiday ? 'text-rose-600' : (isWeekend ? 'text-slate-800' : 'text-slate-500')}">${d}</span>
+                        ${holiday ? `<span class="text-[9px] md:text-[10px] print:text-[9px] bg-rose-100 text-rose-700 px-1 py-0.5 rounded leading-none truncate max-w-[3.5rem] md:max-w-[4rem] print:max-w-[3.5rem] font-bold shadow-sm border border-rose-200">${holiday}</span>` : ''}
+                    </div>
+                `;
+
+                let dropdownHtml = '';
+                if (isWeekend) {
+                    const optionsHtml = CAREGIVERS.map(c => `<option value="${c}" ${c === assignee ? 'selected' : ''}>${c}</option>`).join('');
+                    dropdownHtml = `
+                        <div class="mt-auto flex flex-col items-center justify-center bg-white/80 rounded py-0.5 md:py-1 shadow-sm mt-1 relative overflow-hidden print:border print:border-slate-300">
+                            <span class="font-bold text-xs md:text-sm print:text-xs">${assignee || '...'}</span>
+                            <select data-sat-key="${satKey}" class="assignee-select absolute inset-0 w-full h-full opacity-0 cursor-pointer print:hidden">
+                                ${optionsHtml}
+                            </select>
+                        </div>
+                    `;
+                }
+
+                daysHtml += `
+                    <div class="border-b border-r border-slate-200 min-h-[4.5rem] md:min-h-[5.5rem] print:min-h-[4rem] p-1.5 relative flex flex-col transition-colors ${isWeekend ? colorClass : 'bg-white'} ${isWeekend ? 'hover:brightness-95 cursor-pointer group' : ''}">
+                        ${dateTagHtml}
+                        ${dropdownHtml}
+                    </div>
+                `;
+            }
+
+            const headerDays = ['一','二','三','四','五','六','日'].map((dayStr, i) => `
+                <div class="py-1.5 md:py-2 font-bold ${i >= 5 ? 'text-slate-800 bg-slate-200/50 print:bg-slate-100' : 'text-slate-500'}">${dayStr}</div>
+            `).join('');
+
+            calendarHtml += `
+                <div class="bg-white rounded-2xl shadow-sm border-2 border-slate-200 overflow-hidden flex flex-col print:break-inside-avoid print:shadow-none print:border print:mb-4">
+                    <div class="bg-slate-800 text-white px-3 py-2 md:py-2.5 font-bold text-base md:text-lg flex items-center justify-center gap-2 print:bg-slate-200 print:text-slate-800 print:border-b print:border-slate-300">
+                        <i data-lucide="calendar-days" class="w-4 h-4 opacity-80 print:hidden"></i> 2026年 ${month}月
+                    </div>
+                    <div class="grid grid-cols-7 text-center text-xs border-b border-slate-200 bg-slate-100 print:bg-slate-50">
+                        ${headerDays}
+                    </div>
+                    <div class="grid grid-cols-7 flex-1 border-l border-t border-slate-200 bg-slate-200 gap-[1px] print:border-slate-300">
+                        ${daysHtml}
+                    </div>
+                </div>
+            `;
+        }
+        
+        document.getElementById('calendar-container').innerHTML = calendarHtml;
+    }
+
+    function renderUI() {
+        renderStats();
+        renderCalendar();
+        lucide.createIcons(); // 重新繪製圖示
+    }
+
+    // --- 使用者互動與事件 ---
+    function handleAssigneeChange(satKey, newAssignee) {
+        schedule[satKey] = newAssignee;
+        saveSchedule(); // 修改後立即儲存到瀏覽器本地端
+        renderUI(); // 更新畫面
+    }
+
+    function resetSchedule() {
+        if (window.confirm('確定要重設為預設的輪替順序嗎？\n這將會清除您目前的所有修改。')) {
+            schedule = generateDefaultSchedule();
+            saveSchedule();
+            renderUI();
+        }
+    }
+
+    // --- 啟動系統 ---
+    document.addEventListener('DOMContentLoaded', () => {
+        // 綁定按鈕事件
+        document.getElementById('reset-btn').addEventListener('click', resetSchedule);
+        document.getElementById('print-btn').addEventListener('click', () => window.print());
+
+        // 使用事件代理處理下拉選單變更
+        document.getElementById('calendar-container').addEventListener('change', (e) => {
+            if (e.target.classList.contains('assignee-select')) {
+                handleAssigneeChange(e.target.dataset.satKey, e.target.value);
+            }
+        });
+
+        // 載入排班表並繪製畫面
+        loadSchedule();
+        renderUI();
+    });
+  </script>
+</body>
+</html>
